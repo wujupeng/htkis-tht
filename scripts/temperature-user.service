@@ -1,0 +1,13 @@
+[Unit]
+Description=Temperature & Humidity Collector (User)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Temperature
+EnvironmentFile=%h/.config/temperature.env
+ExecStart=%h/Temperature/.venv/bin/python -m uvicorn server.main:app --host 0.0.0.0 --port 27315 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

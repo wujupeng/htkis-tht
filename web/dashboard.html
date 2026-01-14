@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数据看板 | 温湿度采集系统</title>
+<link rel="icon" href="/applogo.png">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#0b1020;color:#e2e8f0;margin:0}
+.top{display:flex;align-items:center;padding:12px 20px;background:#0f172a;border-bottom:1px solid #1f2937;position:sticky;top:0;z-index:10}
+.logo{font-weight:700;font-size:18px;margin-right:auto}
+.bar{display:flex;gap:10px}
+.input{padding:6px 10px;border-radius:6px;border:1px solid #374151;background:#1f2937;color:#fff;font-size:13px}
+.btn{padding:6px 12px;border:0;border-radius:6px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;font-size:13px}
+.btn.sec{background:#374151}
+.wrap{padding:20px;max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px}
+.card{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:20px}
+.metric{display:flex;align-items:center;gap:16px}
+.metric .val{font-size:32px;font-weight:800}
+.metric .lbl{font-size:13px;color:#9ca3af}
+.ring{width:50px;height:50px;border-radius:50%;position:relative;background:#374151}
+.ring::after{content:"";position:absolute;inset:5px;background:#111827;border-radius:50%}
+.ring.t{background:conic-gradient(#ef4444 60%,transparent 0)}
+.ring.h{background:conic-gradient(#3b82f6 45%,transparent 0)}
+.table{width:100%;border-collapse:collapse;font-size:14px}
+.table th{text-align:left;color:#9ca3af;padding:8px;border-bottom:1px solid #374151}
+.table td{padding:8px;border-bottom:1px solid #1f2937}
+.pager{display:flex;gap:10px;align-items:center;margin-top:10px;justify-content:flex-end}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo">温湿度监控</div>
+  <div class="bar">
+    <input id="start" class="input" type="datetime-local">
+    <input id="end" class="input" type="datetime-local">
+    <button id="refresh" class="btn">刷新</button>
+    <a href="chart.html" class="btn" style="background:#059669;text-decoration:none">全屏曲线</a>
+    <a href="settings.html" class="btn sec" style="text-decoration:none">系统设置</a>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="grid">
+    <div class="card metric">
+      <div class="ring t"></div>
+      <div><div class="lbl">实时温度</div><div class="val" id="vt">--</div></div>
+    </div>
+    <div class="card metric">
+      <div class="ring h"></div>
+      <div><div class="lbl">实时湿度</div><div class="val" id="vh">--</div></div>
+    </div>
+    <div class="card metric">
+      <div><div class="lbl">更新时间</div><div class="val" id="vt_ts" style="font-size:20px">--</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="chart" height="100"></canvas>
+  </div>
+
+  <div class="card">
+    <table class="table">
+      <thead><tr><th>时间</th><th>温度</th><th>湿度</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="pager">
+      <button id="prev" class="btn sec"> < </button>
+      <span id="pinfo" style="font-size:13px"></span>
+      <button id="next" class="btn sec"> > </button>
+    </div>
+  </div>
+</div>
+
+<script>
+const q=(s)=>document.querySelector(s)
+let page=1,chart=null
+
+function initTime(){
+  const now=new Date()
+  const pad=(n)=>String(n).padStart(2,'0')
+  const fmt=(d)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  q('#end').value=fmt(now)
+  now.setHours(now.getHours()-1)
+  q('#start').value=fmt(now)
+}
+
+async function loadData(){
+  const s=q('#start').value, e=q('#end').value
+  const p=new URLSearchParams({page,page_size:10})
+  if(s) p.set('start',new Date(s).toISOString())
+  if(e) p.set('end',new Date(e).toISOString())
+  
+  // Latest
+  try{
+    const r=await fetch('/api/latest')
+    const d=await r.json()
+    q('#vt').innerText=d.temperature?d.temperature+'℃':'--'
+    q('#vh').innerText=d.humidity?d.humidity+'%':'--'
+    q('#vt_ts').innerText=d.created_at?d.created_at.replace('T',' '):'--'
+  }catch{}
+
+  // Table
+  try{
+    const r=await fetch('/api/data?'+p)
+    const d=await r.json()
+    q('#tbody').innerHTML=d.items.map(i=>`<tr><td>${i.created_at.replace('T',' ')}</td><td>${i.temperature}</td><td>${i.humidity}</td></tr>`).join('')
+    q('#pinfo').innerText=`${page}/${Math.ceil(d.total/10)||1}`
+  }catch{}
+
+  // Chart
+  try{
+    const cp=new URLSearchParams()
+    if(s) cp.set('start',new Date(s).toISOString())
+    if(e) cp.set('end',new Date(e).toISOString())
+    const r=await fetch('/api/chart?'+cp)
+    const d=await r.json()
+    renderChart(d.points||[])
+  }catch{}
+}
+
+function renderChart(pts){
+  const ctx=q('#chart')
+  if(chart) chart.destroy()
+  chart=new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:pts.map(p=>p.timestamp.slice(11,19)),
+      datasets:[
+        {label:'温度',data:pts.map(p=>p.temperature),borderColor:'#ef4444',borderWidth:2,pointRadius:0,tension:0.3},
+        {label:'湿度',data:pts.map(p=>p.humidity),borderColor:'#3b82f6',borderWidth:2,pointRadius:0,tension:0.3}
+      ]
+    },
+    options:{
+      interaction:{mode:'index',intersect:false},
+      scales:{x:{grid:{display:false}},y:{grid:{color:'#374151'}}},
+      plugins:{legend:{labels:{color:'#9ca3af'}}}
+    }
+  })
+}
+
+q('#refresh').onclick=loadData
+q('#prev').onclick=()=>{if(page>1)page--;loadData()}
+q('#next').onclick=()=>{page++;loadData()}
+
+initTime()
+loadData()
+setInterval(loadData, 5000)
+</script>
+</body>
+</html>

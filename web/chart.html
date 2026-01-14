@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大屏展示 | 温湿度采集系统</title>
+<link rel="icon" href="/applogo.png">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#0b1020;color:#e2e8f0;margin:0;height:100vh;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;padding:12px 20px;background:#0f172a;border-bottom:1px solid #1f2937}
+.logo{font-weight:700;font-size:18px;margin-right:auto}
+.btn{padding:6px 12px;border:0;border-radius:6px;background:#374151;color:#fff;font-weight:600;cursor:pointer;font-size:13px;text-decoration:none}
+.chart-wrap{flex:1;position:relative;width:100%;height:100%;padding:20px;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo">温湿度实时监控曲线</div>
+  <a href="dashboard.html" class="btn">返回看板</a>
+</div>
+
+<div class="chart-wrap">
+  <canvas id="chart"></canvas>
+</div>
+
+<script>
+const q=(s)=>document.querySelector(s)
+let chart=null
+
+async function loadData(){
+  try{
+    // Load last 1 hour of data by default
+    const end=new Date()
+    const start=new Date(end.getTime() - 60*60*1000)
+    
+    const cp=new URLSearchParams()
+    cp.set('start',start.toISOString())
+    cp.set('end',end.toISOString())
+    cp.set('limit', 1000) // Increase limit for high resolution
+    
+    const r=await fetch('/api/chart?'+cp)
+    const d=await r.json()
+    renderChart(d.points||[])
+  }catch(e){console.error(e)}
+}
+
+function renderChart(pts){
+  const ctx=q('#chart')
+  if(chart) chart.destroy()
+  
+  // Custom plugin to draw background areas if needed, but standard line is fine
+  
+  chart=new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:pts.map(p=>p.timestamp.slice(11,19)),
+      datasets:[
+        {
+          label:'温度 (℃)',
+          data:pts.map(p=>p.temperature),
+          borderColor:'#ef4444', // Red
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          borderWidth:2,
+          pointRadius:0, // No points
+          pointHoverRadius:0,
+          tension:0.4, // Smooth curve
+          fill: false
+        },
+        {
+          label:'湿度 (%)',
+          data:pts.map(p=>p.humidity),
+          borderColor:'#3b82f6', // Blue
+          backgroundColor: 'rgba(59, 130, 246, 0.1)',
+          borderWidth:2,
+          pointRadius:0, // No points
+          pointHoverRadius:0,
+          tension:0.4, // Smooth curve
+          fill: false
+        }
+      ]
+    },
+    options:{
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction:{mode:'index',intersect:false},
+      scales:{
+        x:{
+          grid:{display:false, color:'#374151'},
+          ticks:{color:'#9ca3af', maxTicksLimit: 20}
+        },
+        y:{
+          grid:{color:'#1f2937'},
+          ticks:{color:'#9ca3af'}
+        }
+      },
+      plugins:{
+        legend:{labels:{color:'#e2e8f0', font:{size:14}}},
+        tooltip:{
+            mode: 'index',
+            intersect: false,
+            backgroundColor: 'rgba(17, 24, 39, 0.9)',
+            titleColor: '#fff',
+            bodyColor: '#fff',
+            borderColor: '#374151',
+            borderWidth: 1
+        }
+      },
+      animation: false // Disable animation for performance on updates
+    }
+  })
+}
+
+loadData()
+setInterval(loadData, 5000)
+</script>
+</body>
+</html>

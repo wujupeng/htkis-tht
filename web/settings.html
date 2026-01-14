@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系统设置 | 温湿度采集系统</title>
+<link rel="icon" href="/applogo.png">
+<style>
+body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#0b1020;color:#e2e8f0;margin:0;display:flex;justify-content:center;padding:40px}
+.wrap{width:100%;max-width:600px;display:flex;flex-direction:column;gap:24px}
+.card{background:#111827;border:1px solid #1f2937;border-radius:16px;padding:24px;box-shadow:0 20px 40px rgba(0,0,0,.35)}
+.title{font-size:20px;font-weight:700;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center}
+.form{display:flex;flex-direction:column;gap:16px}
+.group{display:flex;flex-direction:column;gap:6px;min-width:0}
+.label{font-size:14px;color:#9ca3af;font-weight:500}
+.input{padding:10px 12px;border-radius:8px;border:1px solid #374151;background:#0b1220;color:#e5e7eb;font-size:14px;min-width:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.btn{padding:10px 16px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;font-size:14px}
+.btn.sec{background:#374151;color:#e5e7eb}
+.btn:hover{opacity:.9}
+.msg{margin-top:10px;padding:10px;border-radius:8px;font-size:14px;display:none}
+.msg.ok{background:#064e3b;color:#6ee7b7;display:block}
+.msg.err{background:#7f1d1d;color:#fca5a5;display:block}
+.bar{display:flex;gap:10px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="title">
+      <span>系统设置</span>
+      <button id="logout" class="btn sec" style="padding:6px 12px;font-size:12px">退出登录</button>
+    </div>
+    
+    <div class="form">
+      <div class="group">
+        <div class="label">采集源地址 (HTTP/0.9 JSON)</div>
+        <input id="base_url" class="input" placeholder="例如 http://192.168.65.201/data/th">
+      </div>
+      
+      <div class="row">
+        <div class="group">
+          <div class="label">采集间隔 (秒)</div>
+          <input id="interval" class="input" type="number" min="1">
+        </div>
+        <div class="group">
+          <div class="label">报警阈值 (温度/湿度)</div>
+          <div style="display:flex;gap:8px">
+            <input id="max_t" class="input" style="flex:1;min-width:0;box-sizing:border-box;width:0" type="number" step="0.1" placeholder="℃">
+            <input id="max_h" class="input" style="flex:1;min-width:0;box-sizing:border-box;width:0" type="number" step="0.1" placeholder="%">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="label">邮件报警</div>
+        <input id="alert_email" class="input" placeholder="接收报警的邮箱地址">
+        <label class="chk" style="margin-top:6px"><input id="email_enable" type="checkbox"> 启用邮件发送</label>
+      </div>
+
+      <div class="group" style="border-top:1px solid #1f2937;padding-top:16px">
+        <div class="label" style="margin-bottom:8px">SMTP 服务器配置 (发送方)</div>
+        <div class="row">
+          <input id="smtp_host" class="input" placeholder="主机 (smtp.qq.com)">
+          <input id="smtp_port" class="input" placeholder="端口 (465)">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="smtp_user" class="input" placeholder="账号">
+          <input id="smtp_pass" class="input" type="password" placeholder="授权码/密码">
+        </div>
+        <label class="chk" style="margin-top:8px"><input id="smtp_tls" type="checkbox"> 启用 TLS/SSL</label>
+      </div>
+
+      <div class="bar">
+        <button id="save" class="btn" style="flex:1">保存配置</button>
+        <button id="test" class="btn sec">测试邮件</button>
+      </div>
+      
+      <div class="bar" style="border-top:1px solid #1f2937;padding-top:16px">
+        <button id="start_col" class="btn" style="background:#059669">启动采集</button>
+        <button id="stop_col" class="btn" style="background:#dc2626">停止采集</button>
+        <a href="dashboard.html" class="btn sec" style="text-decoration:none;text-align:center">查看面板</a>
+      </div>
+      
+      <div id="msg" class="msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.onerror = function(msg, url, line, col, error) {
+   const m = document.getElementById("msg");
+   if(m) {
+       m.style.display = "block";
+       m.className = "msg err";
+       m.textContent = "JS Error: " + msg + " at line " + line;
+   }
+   return false;
+};
+
+const token=localStorage.getItem("token")
+if(!token){location.href="index.html"}
+const headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+const q=(id)=>document.getElementById(id)
+const showMsg=(txt,isErr)=>{
+  const m=q("msg")
+  m.textContent=txt
+  m.className=isErr?"msg err":"msg ok"
+  setTimeout(()=>{m.style.display="none"},3000)
+}
+
+async function fetchAPI(url,opt={}){
+  opt.headers={...headers,...(opt.headers||{})}
+  const r=await fetch("/api"+url,opt)
+  if(r.status===401){
+    localStorage.removeItem("token")
+    location.href="index.html"
+  }
+  return r
+}
+
+async function load(){
+  try{
+    const r=await fetchAPI("/config")
+    const d=await r.json()
+    if(d){
+      q("base_url").value=d.base_url||""
+      q("interval").value=d.sampling_interval_seconds||10
+      q("max_t").value=d.max_temperature||""
+      q("max_h").value=d.max_humidity||""
+      q("alert_email").value=d.alert_email||""
+      q("email_enable").checked=!!d.email_enable
+      q("smtp_host").value=d.smtp_host||""
+      q("smtp_port").value=d.smtp_port||""
+      q("smtp_user").value=d.smtp_user||""
+      q("smtp_tls").checked=!!d.smtp_tls
+    }
+  }catch(e){showMsg("加载配置失败",1)}
+}
+
+q("save").addEventListener("click",async()=>{
+  const btn = q("save")
+  const originalText = btn.textContent
+  btn.disabled = true
+  btn.textContent = "保存中..."
+
+  const body={
+    base_url:q("base_url").value,
+    sampling_interval_seconds:Number(q("interval").value)||10,
+    max_temperature:q("max_t").value?Number(q("max_t").value):undefined,
+    max_humidity:q("max_h").value?Number(q("max_h").value):undefined,
+    email_enable:q("email_enable").checked,
+    alert_email:q("alert_email").value,
+    smtp_host:q("smtp_host").value,
+    smtp_port:q("smtp_port").value,
+    smtp_user:q("smtp_user").value,
+    smtp_pass:q("smtp_pass").value||undefined,
+    smtp_tls:q("smtp_tls").checked
+  }
+  try{
+    const r=await fetchAPI("/config",{method:"POST",body:JSON.stringify(body)})
+    if(r.ok) showMsg("保存成功")
+    else {
+      const err = await r.text()
+      showMsg("保存失败: " + err, 1)
+    }
+  }catch(e){
+    console.error(e)
+    showMsg("请求失败",1)
+  }finally{
+    btn.disabled = false
+    btn.textContent = originalText
+  }
+})
+
+q("test").addEventListener("click",async()=>{
+  const btn = q("test")
+  const originalText = btn.textContent
+  btn.disabled = true
+  btn.textContent = "正在发送..."
+  
+  try{
+    const body={
+      to:q("alert_email").value,
+      smtp_host:q("smtp_host").value,
+      smtp_port:Number(q("smtp_port").value),
+      smtp_user:q("smtp_user").value,
+      smtp_pass:q("smtp_pass").value||undefined,
+      smtp_tls:q("smtp_tls").checked
+    }
+    const r=await fetchAPI("/notify/test",{method:"POST",body:JSON.stringify(body)})
+    const d=await r.json()
+    if(d.ok) showMsg("邮件已发送")
+    else showMsg("发送失败: "+d.error,1)
+  }catch(e){
+    console.error(e)
+    showMsg("请求失败",1)
+  }finally{
+    btn.disabled = false
+    btn.textContent = originalText
+  }
+})
+
+q("start_col").addEventListener("click",async()=>{
+  const r=await fetchAPI("/collector/start",{method:"POST"})
+  const d=await r.json()
+  showMsg(d.running?"采集已启动":"启动失败",!d.running)
+})
+
+q("stop_col").addEventListener("click",async()=>{
+  const r=await fetchAPI("/collector/stop",{method:"POST"})
+  const d=await r.json()
+  showMsg(d.running?"停止失败":"采集已停止",d.running)
+})
+
+q("logout").addEventListener("click",()=>{
+  localStorage.removeItem("token")
+  location.href="index.html"
+})
+
+load()
+</script>
+</body>
+</html>
